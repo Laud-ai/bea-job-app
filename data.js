@@ -21,7 +21,7 @@ const shapes = {
 };
 const replyShape = { ...base, status: "recebida", reply: "" };
 
-export class DataError extends Error {}
+export class DataError extends Error { constructor(message) { super(message); this.name = "DataError"; } }
 const fail = (message) => { throw new DataError(message); };
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 export const SECRET_PATTERN = /(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})/;
@@ -236,7 +236,7 @@ function shareableUser(user) {
   return out;
 }
 
-export function createStore({ local, remote = makeRemoteAdapter(), getSecrets = () => [] } = {}) {
+export function createStore({ local, remote = makeRemoteAdapter(), getSecrets = () => [], onChange = () => {} } = {}) {
   if (!local || typeof local.load !== "function" || typeof local.save !== "function") fail("Adaptador de armazenamento inválido.");
   if (!remote || typeof remote.pull !== "function" || typeof remote.push !== "function") fail("Adaptador de sincronização inválido.");
   let state = null;
@@ -262,6 +262,7 @@ export function createStore({ local, remote = makeRemoteAdapter(), getSecrets = 
       const next = snapshot();
       const result = fn(next);
       const saved = await persist(next);
+      onChange();
       return { data: saved, result };
     });
   }
@@ -413,7 +414,9 @@ export function createStore({ local, remote = makeRemoteAdapter(), getSecrets = 
         let parsed;
         try { parsed = JSON.parse(text); } catch { fail("O ficheiro não contém JSON válido. Nada foi alterado."); }
         if (!isObject(parsed) || parsed.app !== "job-search") fail("Este ficheiro não é uma cópia desta aplicação. Nada foi alterado.");
-        return persist(cleanData(parsed, getSecrets()));
+        const saved = await persist(cleanData(parsed, getSecrets()));
+        onChange();
+        return saved;
       });
     },
 

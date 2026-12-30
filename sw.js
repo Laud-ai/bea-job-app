@@ -1,7 +1,7 @@
 // Offline cache-first service worker. Bump CACHE_VERSION when files change.
-const CACHE_VERSION = "job-search-app-v1";
+const CACHE_VERSION = "job-search-app-v2";
 const ASSETS = [
-  "./", "./index.html", "./styles.css", "./app.js", "./data.js", "./sync.js",
+  "./", "./index.html", "./styles.css", "./app.js", "./data.js", "./sync.js", "./connection.js",
   "./manifest.webmanifest", "./icon.svg", "./icon-180.png", "./icon-192.png", "./icon-512.png",
 ];
 

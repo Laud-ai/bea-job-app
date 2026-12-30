@@ -2,6 +2,7 @@
 <html lang="pt-PT">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f5f5b">
   <meta name="color-scheme" content="light">
@@ -19,7 +20,10 @@
 <body>
   <header>
     <h1>Procurar emprego</h1>
-    <button type="button" id="backup-button">Cópia de segurança</button>
+    <div class="header-actions">
+      <button type="button" id="sync-button">Sincronização</button>
+      <button type="button" id="backup-button">Cópia de segurança</button>
+    </div>
   </header>
   <main>
     <section id="examples" class="notice" hidden>

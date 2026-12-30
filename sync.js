@@ -1,7 +1,16 @@
-// GitHub Contents API adapter. Disabled by default and not connected to the UI.
+// GitHub Contents API adapter. The app connects it only for the current browser session.
 // Bot files: sync/jobs.json and sync/replies.json (read only).
 // App files: sync/user-<collection>.json (one separate file per user collection).
-import { USER_COLLECTIONS, cleanUser, cleanBot, makeRemoteAdapter } from "./data.js";
+import { USER_COLLECTIONS, cleanUser, cleanBot, makeRemoteAdapter, DataError } from "./data.js";
+
+export function isFineGrainedToken(token) {
+  return typeof token === "string" && /^github_pat_[A-Za-z0-9_]+$/.test(token);
+}
+
+export function isValidRepo(repo) {
+  return typeof repo === "string" && /^[A-Za-z0-9._-]+[/][A-Za-z0-9._-]+$/.test(repo)
+    && !repo.split("/").some((p) => p === "." || p === "..");
+}
 
 export function encodeUtf8Base64(str) {
   const bytes = new TextEncoder().encode(str);
@@ -20,11 +29,11 @@ export function createGitHubAdapter({ enabled = false, repo = "", getToken = () 
 
   async function request(path, options = {}) {
     const token = await getToken();
-    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repo) || repo.split("/").some((p) => p === "." || p === "..")) {
-      throw new Error("Nenhum repositório de dados configurado.");
+    if (!isValidRepo(repo)) {
+      throw new DataError("Indica o repositório no formato proprietário/nome.");
     }
-    if (typeof token !== "string" || !token.startsWith("github_pat_")) {
-      throw new Error("É necessário um token de acesso restrito.");
+    if (!isFineGrainedToken(token)) {
+      throw new DataError("Usa apenas um token de acesso restrito (fine-grained), começado por github_pat_.");
     }
     return fetchImpl(base + path, {
       ...options,
@@ -41,7 +50,10 @@ export function createGitHubAdapter({ enabled = false, repo = "", getToken = () 
   async function requirePrivate() {
     const res = await request("");
     if (!res.ok) throw new Error("Erro de sincronização (" + res.status + ").");
-    if ((await res.json()).private !== true) throw new Error("O repositório de dados tem de ser privado.");
+    const info = await res.json();
+    if (info.private !== true || (info.visibility && info.visibility !== "private")) {
+      throw new DataError("O repositório de dados tem de ser privado.");
+    }
   }
 
   async function getFile(path) {

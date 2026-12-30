@@ -1,6 +1,6 @@
 # Procurar emprego
 
-An iPhone-first, offline-first job search PWA in European Portuguese (pt-PT). It has three tabs: Vagas, Candidaturas and Notas. Plain HTML, CSS and JavaScript, with no build step and no dependencies. Remote sync is disabled in this version.
+An iPhone-first, offline-first job search PWA in European Portuguese (pt-PT). It has three tabs: Vagas, Candidaturas and Notas. Plain HTML, CSS and JavaScript, with no build step and no dependencies. Optional sync uses a fine-grained GitHub token entered once per session.
 
 ## Run
 
@@ -8,7 +8,7 @@ Serve the folder over HTTP (service workers and modules do not work from a file 
 
 ```sh
 python3 -m http.server 8000
-node --test tests/data.test.mjs
+node --test tests/*.test.mjs
 ```
 
 Open http://localhost:8000. On an iPhone, open the HTTPS site in Safari and choose Partilhar, then Adicionar ao ecrã principal.
@@ -65,11 +65,10 @@ A remote sync adapter implements:
 
 Both pull and push may be asynchronous. createStore merges user records by id, keeping the most recently updated record, and replaces bot data with remote bot data. Sync is not triggered by the UI yet.
 
-To add remote access later:
-1. Implement the remote interface in a backend adapter for the user's own login, or use createGitHubAdapter from sync.js with enabled: true, a dedicated private repo and getToken().
-2. Pass that adapter to createStore in app.js, and call store.sync() on startup, after changes and when the device comes back online.
-3. Tell the user who can read their notes before enabling sync.
+Open Sincronização in the app and enter the private repository (default: Laud-ai/bea-job-data) and a fine-grained token. The app syncs on startup when the session has a token, after local changes, and when the device comes back online. Without a token, it works locally.
+
+The token is kept only in sessionStorage under job_search_auth_v1. The repository name is kept in localStorage under job_search_repo_v1. Desligar removes the token from the current session. Create tokens for only the private data repository, with Contents read and write and an expiration of 90 days or less.
 
 The GitHub adapter reads sync/jobs.json ({ version: 1, jobs: [] }) and sync/replies.json ({ version: 1, replies: [], question: null }). It writes only sync/user-jobs.json, sync/user-choices.json, sync/user-applications.json, sync/user-notes.json and sync/user-questions.json, each shaped as { version: 1, items: [] }. It refuses public repositories. It accepts only fine-grained GitHub tokens, but cannot itself verify which repositories a token can access.
 
-Tokens must stay separate from app data. The reserved separate localStorage key is job_search_auth_v1, with a token property. Backups export only known data fields and redact known credentials and GitHub-style tokens. The authentication data is never exported.
+Another remote adapter can implement the same pull and push interface and be passed to createStore. Backups export only known data fields and redact known credentials and GitHub-style tokens. The authentication data is never exported.

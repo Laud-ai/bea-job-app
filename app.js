@@ -1,5 +1,5 @@
-import { createStore, createLocalStorageAdapter, getAuth, safeUrl, buildPrompt, duplicateKind, STATUSES } from "./data.js";
-import { createGitHubAdapter } from "./sync.js";
+import { createStore, createLocalStorageAdapter, AUTH_KEY, safeUrl, buildPrompt, duplicateKind, STATUSES } from "./data.js";
+import { createConnection, createSyncRunner } from "./connection.js";
 
 const $ = (id) => document.getElementById(id);
 const content = $("content");
@@ -7,17 +7,46 @@ const dialog = $("dialog");
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error("storage"); }, setItem() { throw new Error("storage"); } }; }
 
-// Remote sync stays disabled until the access method is decided.
-const remote = createGitHubAdapter({
-  enabled: false,
-  repo: "",
-  getToken: () => getAuth(storage).token || "",
-});
+// Tokens are kept only for this browser session.
+try { storage.removeItem(AUTH_KEY); } catch {}
+const connection = createConnection({ local: () => storage, session: () => window.sessionStorage });
+let runner;
 const store = createStore({
   local: createLocalStorageAdapter(storage),
-  remote,
-  getSecrets: () => [getAuth(storage).token].filter((v) => typeof v === "string" && v.length > 0),
+  remote: connection.adapter,
+  getSecrets: () => connection.secrets(),
+  onChange: () => { setTimeout(() => runner?.trigger(), 0); },
 });
+runner = createSyncRunner({
+  store,
+  connection,
+  isOnline: () => navigator.onLine,
+  onUpdate: ({ state }) => {
+    const status = $("sync-status");
+    if (status) status.textContent = syncText();
+    const disconnect = $("sync-disconnect");
+    if (disconnect) disconnect.hidden = !connection.connected();
+    if (state === "done" && store.data) {
+      const active = document.activeElement;
+      const typing = active && content.contains(active) && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+      if (!typing) render();
+    }
+  },
+});
+
+function syncText() {
+  if (!connection.connected()) return "Sem ligação. Os dados ficam neste dispositivo até introduzires o token.";
+  switch (runner?.status.state) {
+    case "syncing": return "A sincronizar…";
+    case "done": return "Sincronização concluída.";
+    case "offline": return "Sem Internet. Os dados ficam neste dispositivo e serão sincronizados quando a ligação voltar.";
+    case "error": {
+      const err = runner.status.error;
+      return (err?.name === "DataError" ? err.message : "Não foi possível sincronizar. Verifica o token e a ligação à Internet.") + " Os dados ficam neste dispositivo.";
+    }
+    default: return "A aguardar sincronização.";
+  }
+}
 
 let tab = "jobs";
 let filter = "current";
@@ -354,7 +383,7 @@ function backupControls() {
     }
   });
   return [
-    el("p", {}, "Os dados ficam guardados apenas neste dispositivo. Guarda uma cópia de segurança de vez em quando."),
+    el("p", {}, "Guarda uma cópia de segurança de vez em quando. A cópia não inclui o token de acesso."),
     el("div", { class: "actions" }, button("Exportar cópia", () => {
       try { downloadBackup(); } catch (err) { error.textContent = message(err); error.hidden = false; }
     }, "primary", { disabled: !store.data })),
@@ -362,6 +391,56 @@ function backupControls() {
     error,
     el("div", { class: "actions spread" }, button("Fechar", closeDialog)),
   ];
+}
+
+function syncDialog() {
+  const repo = el("input", { id: "sync-repo", name: "repo", type: "text", required: true,
+    autocomplete: "off", autocapitalize: "none", spellcheck: "false", value: connection.repo() });
+  const token = el("input", { id: "sync-token", type: "password", autocomplete: "off",
+    autocapitalize: "none", spellcheck: "false", required: !connection.connected() });
+  const error = el("p", { class: "form-error error", role: "alert", hidden: true });
+  const disconnect = button("Desligar", () => {
+    try {
+      connection.disconnect();
+      runner.reset();
+      token.value = "";
+      token.required = true;
+      $("sync-status").textContent = syncText();
+      disconnect.hidden = true;
+    } catch (err) {
+      error.textContent = message(err);
+      error.hidden = false;
+    }
+  }, "", { id: "sync-disconnect", hidden: !connection.connected() });
+  const form = el("form", { id: "sync-form" },
+    el("label", { for: "sync-repo" }, "Repositório de dados (proprietário/nome)", repo),
+    el("label", { for: "sync-token" }, "Token de acesso restrito (fine-grained)", token),
+    el("p", { class: "muted", text: "Introduz o token uma vez em cada sessão. Ao sincronizar, o assistente e quem tiver acesso ao repositório privado podem ler os dados enviados." }),
+    el("p", { id: "sync-status", role: "status", text: syncText() }),
+    error,
+    el("div", { class: "actions" },
+      el("button", { type: "submit", class: "primary", text: "Sincronizar" }),
+      disconnect));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    try {
+      connection.connect(repo.value, token.value);
+      token.value = "";
+      token.required = false;
+      runner.trigger();
+    } catch (err) {
+      token.value = "";
+      token.required = !connection.connected();
+      error.textContent = message(err);
+      error.hidden = false;
+    }
+  });
+  // Bind the close handler only through openDialog's content.
+  openDialog("Sincronização",
+    el("p", { id: "sync-help", text: "Os teus dados ficam guardados no teu repositório privado do GitHub Laud-ai/bea-job-data e neste dispositivo. Podes revogar o token no GitHub, em Settings, Developer settings, Personal access tokens, Fine-grained tokens." }),
+    form,
+    el("div", { class: "actions spread" }, button("Fechar", closeDialog)));
 }
 
 function renderNotes() {
@@ -390,7 +469,7 @@ function renderNotes() {
 
   const nodes = [
     el("div", { class: "toolbar" }, heading("h2", "Notas")),
-    el("p", { class: "muted", text: "Nesta versão, as notas ficam apenas neste dispositivo e ainda não são enviadas ao assistente." }),
+    el("p", { class: "muted", text: "As notas são enviadas para o repositório privado quando a sincronização está ativa." }),
   ];
 
   const q = data.bot.question;
@@ -452,6 +531,7 @@ for (const b of document.querySelectorAll("nav button")) {
     window.scrollTo(0, 0);
   });
 }
+$("sync-button").addEventListener("click", syncDialog);
 $("backup-button").addEventListener("click", () => openDialog("Cópia de segurança", ...backupControls()));
 $("clear-examples").addEventListener("click", () => run(() => store.clearExamples(), "Exemplos apagados."));
 
@@ -462,6 +542,9 @@ try {
   $("error").hidden = false;
 }
 render();
+
+window.addEventListener("online", () => runner.trigger());
+if (store.data) runner.trigger();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
