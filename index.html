@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f5f5b">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Organiza vagas, candidaturas e notas no teu telemóvel.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Emprego">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Procurar emprego</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Procurar emprego</h1>
+    <button type="button" id="backup-button">Cópia de segurança</button>
+  </header>
+  <main>
+    <section id="examples" class="notice" hidden>
+      <span>Esta aplicação mostra dados fictícios, assinalados como <strong>Exemplo</strong>.</span>
+      <button type="button" id="clear-examples">Apagar exemplos</button>
+    </section>
+    <section id="error" class="notice error" role="alert" hidden></section>
+    <div id="content"></div>
+    <noscript>Ativa o JavaScript para usar esta aplicação.</noscript>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <nav aria-label="Secções">
+    <button type="button" data-tab="jobs" aria-current="page">Vagas</button>
+    <button type="button" data-tab="applications">Candidaturas</button>
+    <button type="button" data-tab="notes">Notas</button>
+  </nav>
+  <dialog id="dialog"><div id="dialog-content"></div></dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
