@@ -1,14 +1,30 @@
-// Connection settings. Only the non-secret repository name is kept between sessions.
+// Connection settings are stored separately from the app data.
 import { AUTH_KEY, getAuth, DataError } from "./data.js";
 import { createGitHubAdapter, isFineGrainedToken, isValidRepo } from "./sync.js";
 
 export const DEFAULT_REPO = "Laud-ai/bea-job-data";
 export const REPO_KEY = "job_search_repo_v1";
+export const TOKEN_KEY = "job_search_token_v1";
 
 export function createConnection({ local, session, fetchImpl = (...args) => globalThis.fetch(...args) }) {
+  // Move a token saved by the previous version out of sessionStorage.
+  try {
+    const previous = session().getItem(AUTH_KEY);
+    if (previous !== null) {
+      const auth = getAuth(session());
+      if (isFineGrainedToken(auth.token) && isValidRepo(auth.repo)) {
+        local().setItem(REPO_KEY, auth.repo);
+        local().setItem(TOKEN_KEY, JSON.stringify({ repo: auth.repo, token: auth.token }));
+      }
+      session().removeItem(AUTH_KEY);
+    }
+  } catch {
+    // If persistent storage is unavailable, leave the previous token for another attempt.
+  }
+
   function read() {
     try {
-      const auth = getAuth(session());
+      const auth = JSON.parse(local().getItem(TOKEN_KEY) || "null") || {};
       return typeof auth.token === "string" && auth.token && isValidRepo(auth.repo) ? auth : null;
     } catch {
       return null;
@@ -71,14 +87,14 @@ export function createConnection({ local, session, fetchImpl = (...args) => glob
       }
       try {
         local().setItem(REPO_KEY, name);
-        session().setItem(AUTH_KEY, JSON.stringify({ repo: name, token: secret }));
+        local().setItem(TOKEN_KEY, JSON.stringify({ repo: name, token: secret }));
       } catch {
-        try { session().removeItem(AUTH_KEY); } catch {}
-        throw new DataError("Não foi possível guardar a ligação nesta sessão.");
+        throw new DataError("Não foi possível guardar a ligação neste dispositivo.");
       }
     },
     disconnect() {
-      session().removeItem(AUTH_KEY);
+      local().removeItem(TOKEN_KEY);
+      try { session().removeItem(AUTH_KEY); } catch {}
     },
   };
 }
@@ -115,6 +131,10 @@ export function createSyncRunner({ store, connection, isOnline = () => true, onU
 
   return {
     get status() { return status; },
+    stop() {
+      pending = false;
+      status = { state: "idle", error: null };
+    },
     trigger() {
       if (!connection.connected()) return Promise.resolve();
       pending = true;

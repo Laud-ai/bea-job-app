@@ -1,6 +1,6 @@
 # Procurar emprego
 
-An iPhone-first, offline-first job search PWA in European Portuguese (pt-PT). It has three tabs: Vagas, Candidaturas and Notas. Plain HTML, CSS and JavaScript, with no build step and no dependencies. Optional sync uses a fine-grained GitHub token entered once per session.
+An iPhone-first, offline-first job search PWA in European Portuguese (pt-PT). It has three tabs: Vagas, Candidaturas and Notas. Plain HTML, CSS and JavaScript, with no build step and no dependencies. Optional sync uses a fine-grained GitHub token saved on the device until it is removed.
 
 ## Run
 
@@ -65,9 +65,9 @@ A remote sync adapter implements:
 
 Both pull and push may be asynchronous. createStore merges user records by id, keeping the most recently updated record, and replaces bot data with remote bot data. Sync is not triggered by the UI yet.
 
-Open Sincronização in the app and enter the private repository (default: Laud-ai/bea-job-data) and a fine-grained token. The app syncs on startup when the session has a token, after local changes, and when the device comes back online. Without a token, it works locally.
+Open Sincronização in the app and enter the private repository (default: Laud-ai/bea-job-data) and a fine-grained token. The app syncs on startup when the device has a saved token, after local changes, and when the device comes back online. Without a token, it works locally.
 
-The token is kept only in sessionStorage under job_search_auth_v1. The repository name is kept in localStorage under job_search_repo_v1. Desligar removes the token from the current session. Create tokens for only the private data repository, with Contents read and write and an expiration of 90 days or less.
+The token is kept in localStorage under the dedicated key job_search_token_v1, separate from app data. A token from the previous version is moved from sessionStorage to this key. The repository name is kept in localStorage under job_search_repo_v1. Remover token removes the saved token and stops sync. The token is excluded from backups, exports and sync payloads. Create tokens for only the private data repository, with Contents read and write and an expiration of 90 days or less.
 
 The GitHub adapter reads sync/jobs.json ({ version: 1, jobs: [] }) and sync/replies.json ({ version: 1, replies: [], question: null }). It writes only sync/user-jobs.json, sync/user-choices.json, sync/user-applications.json, sync/user-notes.json and sync/user-questions.json, each shaped as { version: 1, items: [] }. It refuses public repositories. It accepts only fine-grained GitHub tokens, but cannot itself verify which repositories a token can access.
 

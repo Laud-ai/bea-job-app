@@ -7,7 +7,7 @@ const dialog = $("dialog");
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error("storage"); }, setItem() { throw new Error("storage"); } }; }
 
-// Tokens are kept only for this browser session.
+// The sync token is stored separately from app data.
 try { storage.removeItem(AUTH_KEY); } catch {}
 const connection = createConnection({ local: () => storage, session: () => window.sessionStorage });
 let runner;
@@ -399,10 +399,11 @@ function syncDialog() {
   const token = el("input", { id: "sync-token", type: "password", autocomplete: "off",
     autocapitalize: "none", spellcheck: "false", required: !connection.connected() });
   const error = el("p", { class: "form-error error", role: "alert", hidden: true });
-  const disconnect = button("Desligar", () => {
+  const disconnect = button("Remover token", () => {
+    if (!window.confirm("Remover o token e parar a sincronização?")) return;
     try {
       connection.disconnect();
-      runner.reset();
+      runner.stop();
       token.value = "";
       token.required = true;
       $("sync-status").textContent = syncText();
@@ -415,7 +416,7 @@ function syncDialog() {
   const form = el("form", { id: "sync-form" },
     el("label", { for: "sync-repo" }, "Repositório de dados (proprietário/nome)", repo),
     el("label", { for: "sync-token" }, "Token de acesso restrito (fine-grained)", token),
-    el("p", { class: "muted", text: "Introduz o token uma vez em cada sessão. Ao sincronizar, o assistente e quem tiver acesso ao repositório privado podem ler os dados enviados." }),
+    el("p", { class: "muted", text: "O token fica guardado neste dispositivo até tocares em Remover token. Ao sincronizar, o assistente e quem tiver acesso ao repositório privado podem ler os dados enviados." }),
     el("p", { id: "sync-status", role: "status", text: syncText() }),
     error,
     el("div", { class: "actions" },

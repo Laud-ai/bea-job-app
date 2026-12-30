@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createStore, createLocalStorageAdapter, AUTH_KEY } from "../data.js";
-import { createConnection, createSyncRunner, DEFAULT_REPO, REPO_KEY } from "../connection.js";
+import { createStore, createLocalStorageAdapter, AUTH_KEY, DATA_KEY } from "../data.js";
+import { createConnection, createSyncRunner, DEFAULT_REPO, REPO_KEY, TOKEN_KEY } from "../connection.js";
 import { createGitHubAdapter, encodeUtf8Base64, decodeUtf8Base64 } from "../sync.js";
 
 
@@ -62,7 +62,7 @@ async function setup() {
   return { local, session, api, connection, store, runner, setOnline: (v) => { online = v; }, changes: () => changes };
 }
 
-test("connection keeps the token only in sessionStorage and never in backups", async () => {
+test("token persists across reload in its own key and never appears in backups or sync", async () => {
   const t = await setup();
   assert.equal(t.connection.repo(), "Laud-ai/bea-job-data");
   await t.runner.trigger();
@@ -72,7 +72,9 @@ test("connection keeps the token only in sessionStorage and never in backups", a
   await t.store.add("notes", { text: "Nota anterior" });
   await new Promise((r) => setTimeout(r, 5));
   t.connection.connect(DEFAULT_REPO, token);
-  assert.equal(JSON.parse(t.session.getItem(AUTH_KEY)).token, token);
+  assert.equal(TOKEN_KEY, "job_search_token_v1");
+  assert.notEqual(TOKEN_KEY, DATA_KEY);
+  assert.equal(JSON.parse(t.local.getItem(TOKEN_KEY)).token, token);
   assert.equal(t.local.getItem(REPO_KEY), DEFAULT_REPO);
   t.setOnline(true);
   await t.runner.trigger();
@@ -80,18 +82,56 @@ test("connection keeps the token only in sessionStorage and never in backups", a
   await t.store.add("notes", { text: "Nota com " + token });
   await new Promise((r) => setTimeout(r, 5));
   await t.runner.trigger();
-  assert.equal(t.local.dump().includes(token), false);
-  assert.equal(t.store.exportJSON().includes(token), false);
-  assert.equal(JSON.stringify([...t.api.files]).includes(token), false);
-  assert.equal(t.local.getItem(AUTH_KEY), null);
 
-  const reconnected = createConnection({ local: () => t.local, session: () => t.session, fetchImpl: t.api.fetch });
-  assert.equal(reconnected.connected(), true);
+  const reloaded = createConnection({ local: () => t.local, session: () => memory(), fetchImpl: t.api.fetch });
+  assert.equal(reloaded.connected(), true);
+  assert.deepEqual(reloaded.secrets(), [token]);
+  const restored = createStore({ local: createLocalStorageAdapter(t.local), remote: reloaded.adapter, getSecrets: reloaded.secrets });
+  await restored.load();
+
+  for (const text of [
+    t.local.getItem(DATA_KEY),
+    t.store.exportJSON(),
+    restored.exportJSON(),
+    JSON.stringify([...t.api.files]),
+  ]) assert.equal(text.includes(token), false);
+  assert.ok(t.api.writes > 0);
+
+  await restored.importJSON(JSON.stringify({ ...JSON.parse(restored.exportJSON()), token }));
+  assert.equal(t.local.getItem(DATA_KEY).includes(token), false);
+  assert.equal(restored.exportJSON().includes(token), false);
+  assert.deepEqual(reloaded.secrets(), [token]);
+});
+
+test("migrates a token from previous sessionStorage and clears the old entry", async () => {
+  const local = memory();
+  const session = memory();
+  session.setItem(AUTH_KEY, JSON.stringify({ repo: DEFAULT_REPO, token }));
+  const api = mockAPI();
+  const connection = createConnection({ local: () => local, session: () => session, fetchImpl: api.fetch });
+  assert.equal(connection.connected(), true);
+  assert.deepEqual(JSON.parse(local.getItem(TOKEN_KEY)), { repo: DEFAULT_REPO, token });
+  assert.equal(local.getItem(REPO_KEY), DEFAULT_REPO);
+  assert.equal(session.getItem(AUTH_KEY), null);
+  assert.equal(local.getItem(DATA_KEY), null);
+});
+
+test("Remover token clears the saved token and stops syncing", async () => {
+  const t = await setup();
+  t.connection.connect(DEFAULT_REPO, token);
+  await t.store.add("notes", { text: "Manter esta nota" });
   t.connection.disconnect();
+  t.runner.stop();
+  assert.equal(t.local.getItem(TOKEN_KEY), null);
   assert.equal(t.connection.connected(), false);
-  const nextSession = createConnection({ local: () => t.local, session: () => memory(), fetchImpl: t.api.fetch });
-  assert.equal(nextSession.connected(), false);
-  assert.equal(nextSession.repo(), DEFAULT_REPO);
+  await new Promise((r) => setTimeout(r, 10));
+  await t.runner.trigger();
+  assert.deepEqual(await t.store.sync(), { skipped: true });
+  assert.equal(t.api.calls.length, 0);
+  assert.equal(t.store.list("notes")[0].text, "Manter esta nota");
+  const reloaded = createConnection({ local: () => t.local, session: () => t.session, fetchImpl: t.api.fetch });
+  assert.equal(reloaded.connected(), false);
+  assert.equal(reloaded.repo(), DEFAULT_REPO);
 });
 
 test("classic tokens and tokens placed in the repository field are refused", async () => {
